@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Event Check-In & Registration</title>
+    
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f7f6;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 30px 40px;
+            border-radius: 12px;
+            box-shadow: 0 6px 15px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 450px;
+            text-align: center;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+
+        /* Registration Section Styling */
+        .registration-section {
+            padding: 15px;
+            margin-bottom: 30px;
+            border: 1px dashed #007bff;
+            border-radius: 8px;
+            background-color: #eaf5ff;
+            text-align: left;
+        }
+        .registration-section h2 {
+            margin-top: 0;
+            color: #007bff;
+            font-size: 1.2em;
+            text-align: center;
+        }
+        #reg-btn {
+            width: 100%;
+            padding: 10px;
+            background-color: #ff8c00; 
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        #reg-btn:hover { background-color: #e07b00; }
+        
+        /* Check-In Form Styling */
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        .search-btn, #checkin-button {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: background-color 0.3s;
+        }
+        .search-btn {
+            background-color: #007bff;
+            color: white;
+            margin-bottom: 20px;
+        }
+        .search-btn:hover {
+            background-color: #0056b3;
+        }
+        #checkin-button {
+            background-color: #28a745;
+            color: white;
+            margin-top: 15px;
+            display: none; 
+        }
+        #checkin-button:hover {
+            background-color: #1e7e34;
+        }
+        #result-message {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            font-weight: bold;
+            min-height: 50px;
+            text-align: left;
+            white-space: pre-wrap;
+        }
+        .message-error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .message-success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .message-info { background-color: #cce5ff; color: #004085; border: 1px solid #b8daff; }
+        .code-highlight { 
+            color: #ff8c00; 
+            font-size: 1.2em; 
+            background-color: #fff; 
+            padding: 3px 6px; 
+            border-radius: 4px;
+            border: 1px solid #ff8c00;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Live Event Check-In</h1>
+
+        <div class="registration-section">
+            <h2>Walk-In Registration</h2>
+            <form id="public-register-form">
+                <input type="text" id="reg-name" placeholder="Your Full Name (Required)" required>
+                <input type="text" id="reg-code-manual" placeholder="Existing Booking Code (Optional)">
+                <button type="submit" id="reg-btn">Register Me Now</button>
+            </form>
+            <div id="reg-message" class="message-info" style="margin-top:10px; display:none;"></div>
+        </div>
+        
+        <hr style="margin: 25px 0;">
+
+        <p>Enter your **NAME** (if pre-registered) or **BOOKING CODE**:</p>
+        <form id="checkin-form">
+            <input type="text" id="search-input" placeholder="Name or Booking Code" required>
+            <button type="submit" class="search-btn">Search & Verify</button>
+        </form>
+
+        <div id="result-message" class="message-info">Enter your details and search.</div>
+        
+        <button id="checkin-button" style="display: none;">Check In Now</button>
+    </div>
+
+    <script type="module">
+        // --------------------------------------------------------------------------------
+        // FIREBASE MODULAR SDK IMPORTS (v9+)
+        // --------------------------------------------------------------------------------
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-app.js";
+        import { getFirestore, collection, query, where, getDocs, updateDoc, doc, serverTimestamp, addDoc } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore.js";
+        
+        // --------------------------------------------------------------------------------
+        // 1. FIREBASE CONFIGURATION (INTEGRATED)
+        // --------------------------------------------------------------------------------
+        const firebaseConfig = {
+            apiKey: "AIzaSyC_vBN_3ET30LbitHhxO3YQXCHBN6hC1K0",
+            authDomain: "live-event-check-in-5de5a.firebaseapp.com",
+            projectId: "live-event-check-in-5de5a",
+            storageBucket: "live-event-check-in-5de5a.firebasestorage.app",
+            messagingSenderId: "265589254654",
+            appId: "1:265589254654:web:f1e76486004749399938af"
+        };
+        
+        // Initialize Firebase and Firestore
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const guestsCollection = collection(db, 'guests');
+        // --------------------------------------------------------------------------------
+        
+        const checkInForm = document.getElementById('checkin-form');
+        const searchInput = document.getElementById('search-input');
+        const resultDiv = document.getElementById('result-message');
+        const checkInButton = document.getElementById('checkin-button');
+        let foundGuestRef = null; 
+        
+        // Registration elements
+        const regForm = document.getElementById('public-register-form');
+        const regNameInput = document.getElementById('reg-name');
+        const regCodeManualInput = document.getElementById('reg-code-manual'); // Manual code input
+        const regMessageDiv = document.getElementById('reg-message');
+
+        function updateMessage(divElement, text, type = 'info') {
+            divElement.innerHTML = text; 
+            divElement.className = `message-${type}`;
+            divElement.style.display = 'block';
+        }
+
+        // Helper to generate a unique 6-digit code
+        function generateUniqueCode() {
+            return 'GUEST-' + Math.floor(100000 + Math.random() * 900000);
+        }
+        
+        // --- NEW: PUBLIC REGISTRATION HANDLER ---
+        regForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = regNameInput.value.trim();
+            const manualCode = regCodeManualInput.value.trim();
+            const generatedCode = generateUniqueCode();
+            
+            if (!name) {
+                updateMessage(regMessageDiv, "Please enter your full name.", 'error');
+                return;
+            }
+
+            try {
+                // 1. Check if guest already exists (Name check is complex, so we prioritize the unique code logic)
+
+                // Determine which code to use (manual or generated)
+                const finalCode = manualCode || generatedCode;
+
+                // 2. Add new guest document
+                await addDoc(guestsCollection, {
+                    name: name,
+                    bookingCode: finalCode, // Store the generated or manual code
+                    checkedIn: false,
+                    arrivalTime: null
+                });
+
+                // Success message showing the user their required code
+                updateMessage(regMessageDiv, `🎉 **Registration complete!** Your unique code is: <span class="code-highlight">${finalCode}</span>. Please enter this code in the Search box below to Check In.`, 'success');
+                
+                // Clear inputs
+                regNameInput.value = '';
+                regCodeManualInput.value = '';
+
+            } catch (error) {
+                console.error("Error during public registration: ", error);
+                updateMessage(regMessageDiv, '❌ An error occurred during registration. Please try again. Check console/security rules.', 'error');
+            }
+        });
+
+
+        // --- EXISTING: SEARCH HANDLER (Now relies heavily on bookingCode) ---
+        checkInForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const searchVal = searchInput.value.trim();
+            if (!searchVal) return;
+
+            updateMessage(resultDiv, 'Searching...', 'info');
+            checkInButton.style.display = 'none';
+            foundGuestRef = null;
+        
+            try {
+                let snapshot;
+                
+                // 1. FIRST, search by booking code (case-sensitive and exact match is required for codes)
+                let qCode = query(guestsCollection, where('bookingCode', '==', searchVal));
+                snapshot = await getDocs(qCode);
+
+                // 2. If code search fails, SECOND, attempt name search (less reliable due to case/exact match issues)
+                if (snapshot.empty) {
+                     let qName = query(guestsCollection, where('name', '==', searchVal));
+                     snapshot = await getDocs(qName);
+                }
+
+                if (snapshot.empty) {
+                    updateMessage(resultDiv, '❌ Guest or Code not found. Please re-check your spelling, or use the Walk-In Registration section above.', 'error');
+                    return;
+                }
+        
+                // Guest Found
+                const docSnap = snapshot.docs[0];
+                foundGuestRef = doc(db, 'guests', docSnap.id); 
+                const guestData = docSnap.data();
+        
+                if (guestData.checkedIn) {
+                    updateMessage(resultDiv, `✅ Welcome back, **${guestData.name}**! You are already checked in.`, 'success');
+                } else {
+                    updateMessage(resultDiv, `👋 Found **${guestData.name}**. Click 'Check In Now' below to proceed.`, 'info');
+                    checkInButton.style.display = 'block';
+                }
+            } catch (error) {
+                console.error("Error during search: ", error);
+                updateMessage(resultDiv, '❌ An error occurred during search. Please try again. Check console for details.', 'error');
+            }
+        });
+        
+        // --- EXISTING: CHECK-IN HANDLER ---
+        checkInButton.addEventListener('click', async () => {
+            if (!foundGuestRef) {
+                updateMessage(resultDiv, 'Please search for your name/code first.', 'info');
+                return;
+            }
+            
+            updateMessage(resultDiv, 'Checking you in...', 'info');
+
+            try {
+                // Update the Guest Status
+                await updateDoc(foundGuestRef, {
+                    checkedIn: true,
+                    arrivalTime: serverTimestamp() 
+                });
+                
+                updateMessage(resultDiv, `🎉 Successfully checked in! Welcome to the event!`, 'success');
+                checkInButton.style.display = 'none';
+                
+            } catch (error) {
+                console.error("Error checking in: ", error);
+                updateMessage(resultDiv, '❌ An error occurred during check-in. Please try again or see staff.', 'error');
+            }
+        });
+    </script>
+</body>
+</html>

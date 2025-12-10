@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Guestlist View</title>
+    
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f7f6;
+            padding: 20px;
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+        /* Quick Registration Styling */
+        .registration-section {
+            padding: 15px;
+            margin-bottom: 20px;
+            border: 1px dashed #ccc;
+            border-radius: 8px;
+            background-color: #fcfcfc;
+        }
+        .registration-section h2 {
+            margin-top: 0;
+            color: #007bff;
+            font-size: 1.2em;
+        }
+        .reg-input {
+            width: 48%;
+            padding: 10px;
+            margin-right: 1%;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+            float: left;
+        }
+        #register-btn {
+            width: 100%;
+            padding: 10px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        #register-btn:hover { background-color: #0056b3; }
+        .clearfix::after {
+            content: "";
+            clear: both;
+            display: table;
+        }
+        /* Guestlist and Search Styling */
+        #search-bar {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 20px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+        th, td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background-color: #f8f8f8;
+            font-weight: bold;
+            color: #555;
+            position: sticky;
+            top: 0;
+        }
+        tr:hover {
+            background-color: #f1f1f1;
+        }
+        .status-checked-in { color: #28a745; font-weight: bold; }
+        .status-not-checked-in { color: #dc3545; }
+        .toggle-btn {
+            background-color: #ffc107;
+            color: #333;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .toggle-btn:hover { background-color: #e0a800; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Staff Guestlist (Real-Time)</h1>
+
+        <div class="registration-section">
+            <h2>Quick Registration (Walk-Ins)</h2>
+            <form id="quick-register-form" class="clearfix">
+                <input type="text" id="reg-name" class="reg-input" placeholder="Guest Name (Required)" required>
+                <input type="text" id="reg-code" class="reg-input" placeholder="Booking Code (Optional)">
+                <button type="submit" id="register-btn">Register Guest</button>
+            </form>
+        </div>
+        
+        <input type="text" id="search-bar" placeholder="Quick Search: Name or Booking Code...">
+        
+        <table>
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Booking Code</th>
+                    <th>Status</th>
+                    <th>Arrival Time</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="guestlist-body">
+                <tr><td colspan="5" style="text-align: center;">Loading guestlist...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script type="module">
+        // --------------------------------------------------------------------------------
+        // FIREBASE MODULAR SDK IMPORTS (v9+)
+        // --------------------------------------------------------------------------------
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-app.js";
+        import { getFirestore, collection, query, orderBy, onSnapshot, updateDoc, doc, serverTimestamp, addDoc } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore.js";
+
+        // --------------------------------------------------------------------------------
+        // 1. FIREBASE CONFIGURATION (INTEGRATED)
+        // --------------------------------------------------------------------------------
+        const firebaseConfig = {
+            apiKey: "AIzaSyC_vBN_3ET30LbitHhxO3YQXCHBN6hC1K0",
+            authDomain: "live-event-check-in-5de5a.firebaseapp.com",
+            projectId: "live-event-check-in-5de5a",
+            storageBucket: "live-event-check-in-5de5a.firebasestorage.app",
+            messagingSenderId: "265589254654",
+            appId: "1:265589254654:web:f1e76486004749399938af"
+        };
+        
+        // Initialize Firebase and Firestore
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const guestsCollection = collection(db, 'guests');
+        // --------------------------------------------------------------------------------
+
+        const guestlistBody = document.getElementById('guestlist-body');
+        const searchInput = document.getElementById('search-bar');
+        const registerForm = document.getElementById('quick-register-form');
+        const regNameInput = document.getElementById('reg-name');
+        const regCodeInput = document.getElementById('reg-code');
+        let allGuests = []; 
+
+        // Function to format Firestore Timestamp to a readable string
+        function formatArrivalTime(timestamp) {
+            if (!timestamp) return 'N/A';
+            const date = timestamp.toDate();
+            return `${date.toLocaleTimeString()} ${date.toLocaleDateString()}`;
+        }
+
+        // Function to render the list based on current data and search term
+        function renderGuestlist(guestsData, searchTerm = '') {
+            guestlistBody.innerHTML = ''; 
+            const lowerSearchTerm = searchTerm.toLowerCase();
+
+            // 1. Filter Guests
+            const filteredGuests = guestsData.filter(guest => {
+                const nameMatch = guest.name.toLowerCase().includes(lowerSearchTerm);
+                const codeMatch = guest.bookingCode && guest.bookingCode.toLowerCase().includes(lowerSearchTerm); 
+                return nameMatch || codeMatch;
+            });
+
+            if (filteredGuests.length === 0) {
+                 const row = document.createElement('tr');
+                 row.innerHTML = `<td colspan="5" style="text-align: center;">No guests match your search criteria.</td>`;
+                 guestlistBody.appendChild(row);
+                 return;
+            }
+
+            // 2. Render the Filtered List
+            filteredGuests.forEach(guest => {
+                const row = document.createElement('tr');
+                const statusClass = guest.checkedIn ? 'status-checked-in' : 'status-not-checked-in';
+                const statusText = guest.checkedIn ? 'Checked In' : 'Not Checked In';
+                const buttonText = guest.checkedIn ? 'Mark Not Checked In' : 'Mark Checked In';
+
+                row.innerHTML = `
+                    <td>${guest.name}</td>
+                    <td>${guest.bookingCode || 'N/A'}</td>
+                    <td class="${statusClass}">${statusText}</td>
+                    <td>${formatArrivalTime(guest.arrivalTime)}</td>
+                    <td><button data-id="${guest.id}" data-status="${guest.checkedIn}" class="toggle-btn">${buttonText}</button></td>
+                `;
+                guestlistBody.appendChild(row);
+            });
+        }
+        
+        // 3. Real-time Listener (Core of the Staff Page)
+        const q = query(guestsCollection, orderBy('name'));
+        onSnapshot(q, (snapshot) => {
+            allGuests = [];
+            snapshot.forEach(docSnap => {
+                allGuests.push({ id: docSnap.id, ...docSnap.data() });
+            });
+            renderGuestlist(allGuests, searchInput.value);
+        }, error => {
+            console.error("Error getting real-time snapshot: ", error);
+            guestlistBody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: red;">Error loading data: ${error.message}</td></tr>`;
+        });
+        
+        // 4. Manual Check-In/Out Toggle Function
+        async function toggleCheckInStatus(guestId, currentStatusString) {
+            const currentStatus = currentStatusString === 'true';
+            const newStatus = !currentStatus;
+
+            const updateData = {
+                checkedIn: newStatus,
+                arrivalTime: newStatus ? serverTimestamp() : null 
+            };
+            
+            try {
+                const guestRef = doc(db, 'guests', guestId);
+                await updateDoc(guestRef, updateData);
+            } catch (error) {
+                console.error("Error updating document: ", error);
+                alert('Failed to update check-in status.');
+            }
+        }
+
+        // 5. Quick Registration Handler (NEW FEATURE)
+        registerForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = regNameInput.value.trim();
+            const code = regCodeInput.value.trim();
+
+            if (!name) {
+                alert("Guest Name is required for registration.");
+                return;
+            }
+
+            try {
+                await addDoc(guestsCollection, {
+                    name: name,
+                    bookingCode: code || null, // Store null if no code is entered
+                    checkedIn: false,
+                    arrivalTime: null
+                });
+
+                alert(`${name} successfully registered and added to the list!`);
+                regNameInput.value = '';
+                regCodeInput.value = '';
+                // The onSnapshot listener will handle the list update automatically
+            } catch (error) {
+                console.error("Error registering guest: ", error);
+                alert('Failed to register guest. Check console for details and security rules.');
+            }
+        });
+
+
+        // 6. Event Listeners for Search and Toggle
+        searchInput.addEventListener('input', () => {
+            renderGuestlist(allGuests, searchInput.value);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (e.target.classList.contains('toggle-btn')) {
+                const guestId = e.target.dataset.id;
+                const currentStatus = e.target.dataset.status; 
+                toggleCheckInStatus(guestId, currentStatus);
+            }
+        });
+    </script>
+</body>
+</html>
